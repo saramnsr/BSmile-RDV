@@ -78,7 +78,6 @@
           <label for="acte">Acte <span class="required-star">*</span></label>
           <select class="form-control" id="acte" formControlName="acte" (change)="onActeChange($event)">
             <option value="" disabled>Sélectionnez l'acte</option>
-            <option *ngFor="let acte of actes" [value]="acte.description">{{ acte.description }}</option>
             <option value="Consultation">Consultation bilan adulte 115.06</option>
             <option value="Consultation">Consultation bilan enfant 115.06 CHF</option>
             <option value="Consultation">Consultation avis 115.06</option>
@@ -97,6 +96,10 @@
       </div>
       
       <input type="hidden" formControlName="cliniques" />
+
+      <div *ngIf="errorMessage" class="invalid-feedback" style="display: block; margin-bottom: 12px;">
+        {{ errorMessage }}
+      </div>
 
       <button type="submit" class="btn-submit" [disabled]="!appointmentForm.valid">Confirmer le rendez-vous</button>
 

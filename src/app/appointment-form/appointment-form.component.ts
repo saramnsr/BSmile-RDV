@@ -3,9 +3,7 @@ import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import * as moment from 'moment';
 
-import { ActeService } from '../services/acte.service';
 import { AppointmentService } from '../services/appointment.service';
-import { SharedappointmentService } from '../services/sharedappointment.service';
 import { EmailService, AppointmentEmailData } from '../services/email.service';
 
 @Component({
@@ -18,17 +16,14 @@ export class AppointmentFormComponent implements OnInit {
   @Input() daterdv: string | null = null;
 
   appointmentForm: FormGroup;
-  actes: any[] = [];
   errorMessage: string = '';
   showSuccessModal: boolean = false;
   selectedClinic: string = '';
   selectedActeLabel: string = '';
 
   constructor(
-    private sharedAppointmentService: SharedappointmentService,
     private fb: FormBuilder,
     private appointmentService: AppointmentService,
-    private acteService: ActeService,
     private emailService: EmailService,
     public router: Router,
     private route: ActivatedRoute
@@ -49,8 +44,6 @@ export class AppointmentFormComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.loadActes();
-
     if (this.clinicId || this.daterdv) {
       if (this.clinicId) {
         this.selectedClinic = this.clinicId === '1' ? 'Clinique Chantepoulet' : 'Clinique Bergues';
@@ -75,18 +68,6 @@ export class AppointmentFormComponent implements OnInit {
     }
   }
 
-  loadActes(): void {
-    this.acteService.getActes().subscribe(
-      (data: any[]) => {
-        this.actes = data;
-      },
-      (error: any) => {
-        console.error('Erreur lors de la récupération des actes:', error);
-        this.errorMessage = 'Erreur lors de la récupération des actes. Veuillez réessayer.';
-      }
-    );
-  }
-
   onActeChange(event: any): void {
     const selectedActeValue = event.target.value;
     // Save the visible text (e.g. "Consultation bilan enfant 115.06 CHF") for the email
@@ -106,49 +87,44 @@ export class AppointmentFormComponent implements OnInit {
   }
 
   onSubmit(): void {
-    if (this.appointmentForm.valid) {
-      const formValue = this.appointmentForm.value;
-
-      const payload = {
-        nom: formValue.nom,
-        prenom: formValue.prenom,
-        email: formValue.email,
-        dateNaiss: moment(formValue.dateNaissance).format('YYYY-MM-DD'),
-        telephone: Number(formValue.telephone.toString().replace(/\s/g, '').replace(/\+/g, '')),
-        adresse: formValue.adresse,
-        typerdv: formValue.typerdv,
-        status: 0,
-        daterdv: moment(formValue.daterdv).format('YYYY-MM-DD HH:mm'),
-        cliniques: this.selectedClinic
-      };
-
-      console.log('Données du formulaire (mappées):', payload);
-
-      this.appointmentService.createAppointment(payload).subscribe(
-        response => {
-          console.log('Rendez-vous créé avec succès:', response);
-
-          // Send the notification email once the appointment is saved
-          this.sendNotificationEmail(formValue);
-
-          this.showSuccessModal = true;
-          // Auto-navigate after 6 seconds
-          setTimeout(() => {
-            this.showSuccessModal = false;
-            this.router.navigate(['/cliniques']);
-          }, 6000);
-        },
-        error => {
-          console.error('Erreur lors de la création du rendez-vous:', error);
-          this.errorMessage = 'Erreur lors de la création du rendez-vous. Veuillez réessayer.';
-        }
-      );
-    } else {
+    if (!this.appointmentForm.valid) {
       console.error('Le formulaire est invalide.');
+      return;
     }
+
+    const formValue = this.appointmentForm.value;
+    this.errorMessage = '';
+
+    const payload = {
+      nom: formValue.nom,
+      prenom: formValue.prenom,
+      email: formValue.email,
+      dateNaiss: moment(formValue.dateNaissance).format('YYYY-MM-DD'),
+      telephone: Number(formValue.telephone.toString().replace(/\s/g, '').replace(/\+/g, '')),
+      adresse: formValue.adresse,
+      typerdv: formValue.typerdv,
+      status: 0,
+      daterdv: moment(formValue.daterdv).format('YYYY-MM-DD HH:mm'),
+      cliniques: this.selectedClinic
+    };
+
+    console.log('Données du formulaire (mappées):', payload);
+
+    this.appointmentService.createAppointment(payload).subscribe({
+      next: (response) => {
+        console.log('Rendez-vous créé avec succès:', response);
+        this.sendNotificationEmail(formValue);
+      },
+      error: (error) => {
+        // Backend failed (e.g. its SMTP credentials are invalid):
+        // still notify the clinic via EmailJS so the request is not lost
+        console.error('Erreur backend AjouterRdv:', error);
+        this.sendNotificationEmail(formValue);
+      }
+    });
   }
 
-  // Builds the email data and sends it through EmailJS
+  // Sends the email through EmailJS, then shows the success modal
   private sendNotificationEmail(formValue: any): void {
     const emailData: AppointmentEmailData = {
       civilite: formValue.civlite,
@@ -164,8 +140,18 @@ export class AppointmentFormComponent implements OnInit {
     };
 
     this.emailService.sendAppointmentEmail(emailData).subscribe({
-      next: (res) => console.log('✅ Email envoyé avec succès:', res.status, res.text),
-      error: (err) => console.error('❌ Erreur lors de l\'envoi de l\'email:', err)
+      next: (res) => {
+        console.log(' Email envoyé avec succès:', res.status, res.text);
+        this.showSuccessModal = true;
+        setTimeout(() => {
+          this.showSuccessModal = false;
+          this.router.navigate(['/cliniques']);
+        }, 6000);
+      },
+      error: (err) => {
+        console.error(' Erreur lors de l\'envoi de l\'email:', err);
+        this.errorMessage = 'Une erreur est survenue. Merci d\'appeler la clinique au +41 22 900 00 10.';
+      }
     });
   }
 
